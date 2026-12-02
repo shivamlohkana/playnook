@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Rooftop Run</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#2d1b4e;display:grid;place-items:center;font-family:system-ui,sans-serif;color:#fff;user-select:none}
+  canvas{width:min(100vw,177.78vh);height:min(56.25vw,100vh);touch-action:none;display:block}
+  #ui{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:#2d1b4ecc;text-align:center}
+  #ui.hidden{display:none}
+  h1{margin:0;font-size:clamp(28px,6vw,56px);color:#ff9e7a;text-shadow:0 4px 0 #7a2e57}
+  button{font:inherit;font-size:20px;font-weight:700;padding:12px 32px;border:0;border-radius:999px;background:#ff9e7a;color:#3b0f1f;cursor:pointer}
+  p{margin:0;opacity:.9}
+</style>
+</head>
+<body>
+<canvas id="c" width="800" height="450"></canvas>
+<div id="ui"><h1>ROOFTOP RUN</h1><p id="msg">Space, ↑, click or tap to jump. Hold for a bigger jump.</p><button id="go">Play</button></div>
+<script src="../../sdk/playnook-sdk.js"></script>
+<script>
+const W = 800, H = 450, c = document.getElementById("c"), x = c.getContext("2d");
+const ui = document.getElementById("ui"), msg = document.getElementById("msg"), go = document.getElementById("go");
+const G = .6, JUMP = -11.5;
+let roofs, p, speed, dist, best = 0, state = "menu", holding = false, last = 0, stars;
+
+stars = Array.from({ length: 60 }, () => ({ x: Math.random() * W, y: Math.random() * H * .6, s: Math.random() * 2 + .5 }));
+function reset() {
+  roofs = [{ x: 0, w: 520, y: 330 }]; while (roofs.length < 6) addRoof();
+  p = { x: 140, y: 290, vy: 0, ground: true, w: 22, h: 40 }; speed = 6; dist = 0; state = "play";
+}
+function addRoof() {
+  const prev = roofs[roofs.length - 1];
+  const gap = 70 + Math.random() * (50 + Math.min(dist / 40, 90));
+  const y = Math.max(200, Math.min(390, prev.y + (Math.random() - .5) * 120));
+  roofs.push({ x: prev.x + prev.w + gap, w: 160 + Math.random() * 260, y });
+}
+function press() { holding = true; if (state === "play" && p.ground) { p.vy = JUMP; p.ground = false; } }
+function release() { holding = false; }
+addEventListener("keydown", e => { if ((e.key === " " || e.key === "ArrowUp") && !e.repeat) { e.preventDefault(); press(); } });
+addEventListener("keyup", e => { if (e.key === " " || e.key === "ArrowUp") release(); });
+c.addEventListener("pointerdown", press); addEventListener("pointerup", release);
+
+function step(dt) {
+  if (state !== "play") return;
+  speed = 6 + dist / 900; dist += speed * dt;
+  for (const r of roofs) r.x -= speed * dt;
+  if (roofs[0].x + roofs[0].w < -50) { roofs.shift(); addRoof(); }
+  // Holding the button while rising makes gravity lighter → higher jump.
+  p.vy += (holding && p.vy < 0 ? G * .45 : G) * dt;
+  const prevBottom = p.y + p.h;
+  p.y += p.vy * dt; p.ground = false;
+  for (const r of roofs) {
+    if (p.x + p.w > r.x && p.x < r.x + r.w) {
+      if (prevBottom <= r.y + 1 && p.y + p.h >= r.y && p.vy >= 0) { p.y = r.y - p.h; p.vy = 0; p.ground = true; }
+      else if (p.y + p.h > r.y + 6 && p.x + p.w - speed * dt <= r.x + 2) { return end(); } // ran into a wall
+    }
+  }
+  if (p.y > H) end();
+}
+function draw() {
+  const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "#1b1038"); g.addColorStop(1, "#ff8a65");
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  x.fillStyle = "#fff"; for (const s of stars) { x.globalAlpha = .6; x.fillRect((s.x - dist * .05 * s.s + W * 10) % W, s.y, s.s, s.s); } x.globalAlpha = 1;
+  x.fillStyle = "#3b2463"; for (let i = 0; i < 12; i++) { const bx = ((i * 97 - dist * .3) % (W + 100) + W + 100) % (W + 100) - 100; x.fillRect(bx, 250 - (i * 37 % 90), 70, 300); }
+  if (roofs) for (const r of roofs) {
+    x.fillStyle = "#1e1233"; x.fillRect(r.x, r.y, r.w, H - r.y);
+    x.fillStyle = "#ff9e7a"; x.fillRect(r.x, r.y, r.w, 5);
+    x.fillStyle = "#ffe08a55"; for (let wx = r.x + 14; wx < r.x + r.w - 20; wx += 34) for (let wy = r.y + 24; wy < H; wy += 40) x.fillRect(wx, wy, 14, 18);
+  }
+  if (p) {
+    x.fillStyle = "#4ee0b5"; x.beginPath(); x.roundRect(p.x, p.y, p.w, p.h, 6); x.fill();
+    x.fillStyle = "#0d2a24"; x.fillRect(p.x + 13, p.y + 8, 4, 4);
+  }
+  x.fillStyle = "#fff"; x.font = "700 20px system-ui";
+  x.fillText(`${Math.floor(dist / 10)} m`, 16, 30); x.textAlign = "right"; x.fillText(`Best ${best} m`, W - 16, 30); x.textAlign = "left";
+}
+function end() {
+  state = "over"; PlaynookSDK.gameplayStop();
+  const m = Math.floor(dist / 10); PlaynookSDK.track("round_end", { meters: m });
+  if (m > best) { best = m; PlaynookSDK.save({ best }); }
+  msg.textContent = `You ran ${m} m. Best: ${best} m`; go.textContent = "Play again"; ui.classList.remove("hidden");
+}
+function loop(t) { const dt = Math.min(2.5, (t - last) / 16.67); last = t; step(dt); draw(); requestAnimationFrame(loop); }
+go.onclick = async () => {
+  ui.classList.add("hidden");
+  if (go.textContent !== "Play") await PlaynookSDK.commercialBreak();
+  reset(); PlaynookSDK.gameplayStart();
+};
+(async () => {
+  await PlaynookSDK.init();
+  const s = await PlaynookSDK.load(); if (s && s.best) best = s.best;
+  dist = 0; roofs = [{ x: 0, w: 900, y: 330 }];
+  PlaynookSDK.gameLoadingFinished();
+  requestAnimationFrame(t => { last = t; loop(t); });
+})();
+</script>
+</body>
+</html>

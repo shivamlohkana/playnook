@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Pair Up</title>
+<style>
+  html,body{margin:0;height:100%;background:#fff3e2;font-family:system-ui,sans-serif;color:#3b2414}
+  body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px}
+  h1{margin:0;font-size:clamp(24px,5vw,40px);color:#e2552d}
+  #bar{font-weight:700}
+  #grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;width:min(92vw,92vh - 120px,520px)}
+  .card{aspect-ratio:1;border:0;border-radius:14px;font-size:clamp(26px,6vw,48px);cursor:pointer;background:#e2552d;color:transparent;box-shadow:0 4px 0 #a33a1c;transition:transform .15s}
+  .card.up,.card.done{background:#fff;color:inherit;box-shadow:0 4px 0 #e8cdb2}
+  .card.done{opacity:.45;cursor:default}
+  .card:active{transform:translateY(2px)}
+  button#go{font:inherit;font-size:18px;font-weight:700;padding:10px 28px;border:0;border-radius:999px;background:#2fb67c;color:#fff;cursor:pointer}
+  .hidden{display:none !important}
+</style>
+</head>
+<body>
+<h1>PAIR UP</h1>
+<div id="bar">Moves 0 · Best —</div>
+<div id="grid"></div>
+<button id="go" class="hidden">New board</button>
+<script src="../../sdk/playnook-sdk.js"></script>
+<script>
+const ICONS = ["🍉","🚀","🐙","🎈","🌵","🍩","⚡","🦊"];
+const grid = document.getElementById("grid"), bar = document.getElementById("bar"), go = document.getElementById("go");
+let first = null, lock = false, moves = 0, found = 0, best = null, boards = 0, started = false;
+function label(){ bar.textContent = `Moves ${moves} · Best ${best ?? "—"}`; }
+function deal(){
+  grid.innerHTML = ""; moves = found = 0; first = null; started = false; label();
+  const deck = [...ICONS, ...ICONS].sort(() => Math.random() - .5);
+  for (const icon of deck) {
+    const b = document.createElement("button"); b.className = "card"; b.textContent = icon;
+    b.onclick = () => flip(b); grid.appendChild(b);
+  }
+}
+function flip(b){
+  if (lock || b.classList.contains("up") || b.classList.contains("done")) return;
+  if (!started) { started = true; PlaynookSDK.gameplayStart(); }
+  b.classList.add("up");
+  if (!first) { first = b; return; }
+  moves++; label();
+  if (first.textContent === b.textContent) {
+    first.classList.add("done"); b.classList.add("done"); first = null;
+    if (++found === ICONS.length) win();
+  } else {
+    lock = true; const a = first; first = null;
+    setTimeout(() => { a.classList.remove("up"); b.classList.remove("up"); lock = false; }, 650);
+  }
+}
+function win(){
+  PlaynookSDK.gameplayStop(); PlaynookSDK.track("board_cleared", { moves });
+  if (best == null || moves < best) { best = moves; PlaynookSDK.save({ best }); }
+  label(); go.classList.remove("hidden");
+}
+go.onclick = async () => { go.classList.add("hidden"); boards++; await PlaynookSDK.commercialBreak(); deal(); };
+(async () => {
+  await PlaynookSDK.init();
+  const s = await PlaynookSDK.load(); if (s && s.best) best = s.best;
+  deal(); PlaynookSDK.gameLoadingFinished();
+})();
+</script>
+</body>
+</html>

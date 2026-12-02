@@ -1,36 +1,73 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Playnook
 
-## Getting Started
+A browser-game portal: server-rendered catalog pages, games in a sandboxed
+iframe, and a small SDK that connects games to the portal. See
+[ARCHITECTURE.md](ARCHITECTURE.md) for the design and roadmap.
 
-First, run the development server:
+**Live site:** https://shivamlohkana.github.io/playnook/
+
+## Run
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run dev        # http://localhost:3000
+npm run build && npm start
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Two build modes
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+| | Server (`npm run build`) | Static (`npm run build:pages`) |
+|---|---|---|
+| Hosting | Any Node host | GitHub Pages / any static host |
+| Votes, saves | `/api` routes → `data/store.json` | This browser's localStorage |
+| Analytics | `/api/events` | Not collected |
+| Unknown slugs | 404 via `src/proxy.server.ts` | Host's `404.html` |
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Server-only files are named `*.server.ts`; `next.config.ts` only treats them
+as routes in server mode. `src/lib/backend.ts` picks the API or localStorage.
+`scripts/flatten-segments.mjs` fixes prefetch file names for static hosts.
 
-## Learn More
+## Deploy
 
-To learn more about Next.js, take a look at the following resources:
+Every push to `main` runs `.github/workflows/pages.yml`, which builds the
+static site with `BASE_PATH=/<repo name>` and publishes it to GitHub Pages.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Project layout
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+| Path | What |
+|---|---|
+| `src/data/games.ts` | Game and category catalog |
+| `src/app/page.tsx` | Home grid |
+| `src/app/c/[slug]` | Category pages |
+| `src/app/g/[slug]` | Game page |
+| `src/app/search` | Search results page (`/search?q=`) |
+| `src/lib/search.ts` | Ranking used by the page and the instant-search dialog |
+| `src/components/SearchButton.tsx` | Nav search: instant results, `/` to open, arrows + Enter |
+| `src/lib/recent.ts`, `src/components/RecentlyPlayed.tsx` | Recently played (per browser, localStorage) |
+| `src/components/GamePlayer.tsx` | Sandboxed iframe + SDK bridge, ad break, votes, fullscreen |
+| `src/app/api/*` | `events`, `votes/[slug]`, `saves/[slug]`, `stats` (server mode) |
+| `src/proxy.server.ts` | Returns 404 for unknown game/category slugs |
+| `public/sdk/playnook-sdk.js` | SDK that games include |
+| `public/games/<slug>/` | Game files |
 
-## Deploy on Vercel
+## Add a game
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+1. Put the game in `public/games/<slug>/index.html` (plus its assets).
+2. Include the SDK with a **relative** path (so it works under the Pages sub-path) and call it:
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+   ```html
+   <script src="../../sdk/playnook-sdk.js"></script>
+   <script>
+     await PlaynookSDK.init();
+     const save = await PlaynookSDK.load();   // games can't use localStorage
+     PlaynookSDK.gameLoadingFinished();
+     // on play:        PlaynookSDK.gameplayStart();
+     // on game over:   PlaynookSDK.gameplayStop(); PlaynookSDK.save({ best });
+     // between rounds: await PlaynookSDK.commercialBreak();
+   </script>
+   ```
+
+3. Add an entry to `games` in `src/data/games.ts`.
+
+Games run without `allow-same-origin`, so they can't read the portal's cookies
+or storage, and can't use their own `localStorage` or service workers.

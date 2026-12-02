@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Light Flip</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#0f2027;font-family:system-ui,sans-serif;color:#fff;user-select:none}
+  body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px}
+  h1{margin:0;font-size:clamp(24px,5vw,40px);color:#7ef0ff;text-shadow:0 0 16px #7ef0ff88}
+  #bar{font-weight:700}
+  #grid{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;width:min(86vw,calc(100vh - 170px),440px);aspect-ratio:1}
+  .cell{border:0;border-radius:12px;background:#1d3a44;cursor:pointer;transition:background .12s,box-shadow .12s}
+  .cell.on{background:#7ef0ff;box-shadow:0 0 18px #7ef0ffaa}
+  #row{display:flex;gap:10px}
+  button.act{font:inherit;font-size:16px;font-weight:700;padding:10px 22px;border:0;border-radius:999px;background:#7ef0ff;color:#06303a;cursor:pointer}
+  button.act.alt{background:#2c5260;color:#fff}
+  .hidden{display:none}
+</style>
+</head>
+<body>
+<h1>LIGHT FLIP</h1>
+<div id="bar"></div>
+<div id="grid"></div>
+<div id="row"><button class="act alt" id="restart">Restart level</button><button class="act hidden" id="next">Next level</button></div>
+<script src="../../sdk/playnook-sdk.js"></script>
+<script>
+const N = 5, grid = document.getElementById("grid"), bar = document.getElementById("bar");
+const next = document.getElementById("next"), restart = document.getElementById("restart");
+let cells = [], on = [], start = [], level = 1, moves = 0, best = 1, started = false, solved = false;
+
+for (let i = 0; i < N * N; i++) {
+  const b = document.createElement("button"); b.className = "cell"; b.setAttribute("aria-label", `Light ${i + 1}`);
+  b.onclick = () => click(i); grid.appendChild(b); cells.push(b);
+}
+function toggle(state, i) {
+  const r = i / N | 0, col = i % N;
+  for (const [dr, dc] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const rr = r + dr, cc = col + dc;
+    if (rr >= 0 && rr < N && cc >= 0 && cc < N) state[rr * N + cc] ^= 1;
+  }
+}
+// Build each puzzle by pressing random cells on a dark board, so it's always solvable.
+function generate() {
+  const s = new Array(N * N).fill(0), presses = Math.min(3 + level, 14);
+  for (let k = 0; k < presses; k++) toggle(s, Math.random() * N * N | 0);
+  if (s.every(v => !v)) toggle(s, 12);
+  return s;
+}
+function render() {
+  cells.forEach((c, i) => c.classList.toggle("on", !!on[i]));
+  bar.textContent = `Level ${level} · Moves ${moves} · Best level ${best}`;
+}
+function load(fresh) {
+  if (fresh) start = generate();
+  on = start.slice(); moves = 0; solved = false; next.classList.add("hidden"); render();
+}
+function click(i) {
+  if (solved) return;
+  if (!started) { started = true; PlaynookSDK.gameplayStart(); }
+  toggle(on, i); moves++; render();
+  if (on.every(v => !v)) {
+    solved = true; started = false; PlaynookSDK.gameplayStop();
+    PlaynookSDK.track("level_clear", { level, moves });
+    bar.textContent = `Level ${level} cleared in ${moves} moves!`;
+    if (level + 1 > best) { best = level + 1; PlaynookSDK.save({ best }); }
+    next.classList.remove("hidden");
+  }
+}
+next.onclick = async () => { next.classList.add("hidden"); if (level % 2 === 0) await PlaynookSDK.commercialBreak(); level++; load(true); };
+restart.onclick = () => load(false);
+(async () => {
+  await PlaynookSDK.init();
+  const s = await PlaynookSDK.load(); if (s && s.best) { best = s.best; level = s.best; }
+  load(true); PlaynookSDK.gameLoadingFinished();
+})();
+</script>
+</body>
+</html>

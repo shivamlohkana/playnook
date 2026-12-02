@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Orb Dodge</title>
+<style>
+  html,body{margin:0;height:100%;background:#120b2e;overflow:hidden;font-family:system-ui,sans-serif;color:#fff}
+  canvas{display:block;width:100%;height:100%;touch-action:none}
+  #ui{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center}
+  #ui.hidden{display:none}
+  h1{margin:0;font-size:clamp(28px,6vw,56px);letter-spacing:2px;color:#ffd447;text-shadow:0 4px 0 #b5442c}
+  button{font:inherit;font-size:20px;font-weight:700;padding:12px 32px;border:0;border-radius:999px;background:#4ee0b5;color:#0d2a24;cursor:pointer}
+  p{margin:0;opacity:.85}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="ui"><h1>ORB DODGE</h1><p id="msg">Move with ← → , mouse or touch</p><button id="go">Play</button></div>
+<script src="../../sdk/playnook-sdk.js"></script>
+<script>
+const c = document.getElementById("c"), x = c.getContext("2d");
+const ui = document.getElementById("ui"), msg = document.getElementById("msg"), go = document.getElementById("go");
+let W, H, player, orbs = [], t = 0, score = 0, best = 0, alive = false, keys = {}, rounds = 0, last;
+function size(){ W = c.width = innerWidth * devicePixelRatio; H = c.height = innerHeight * devicePixelRatio; }
+addEventListener("resize", size); size();
+addEventListener("keydown", e => keys[e.key] = true);
+addEventListener("keyup", e => keys[e.key] = false);
+c.addEventListener("pointermove", e => { if (alive) player.tx = e.clientX * devicePixelRatio; });
+
+function reset(){
+  player = { x: W/2, tx: null, r: 18*devicePixelRatio };
+  orbs = []; t = 0; score = 0; alive = true; last = performance.now();
+}
+function spawn(){
+  const r = (10 + Math.random()*22) * devicePixelRatio;
+  orbs.push({ x: Math.random()*W, y: -r, r, v: (2 + Math.random()*2 + t/900) * devicePixelRatio, h: Math.random()*360 });
+}
+function loop(now){
+  const dt = Math.min(2.5, (now - last) / 16.67); last = now;
+  if (alive) {
+    t += dt; score += dt / 6;
+    const sp = 9 * devicePixelRatio * dt;
+    if (keys.ArrowLeft || keys.a) { player.x -= sp; player.tx = null; }
+    if (keys.ArrowRight || keys.d) { player.x += sp; player.tx = null; }
+    if (player.tx != null) player.x += (player.tx - player.x) * Math.min(1, .25*dt);
+    player.x = Math.max(player.r, Math.min(W - player.r, player.x));
+    if (Math.random() < (0.04 + t/12000) * dt) spawn();
+    const py = H - 60*devicePixelRatio;
+    for (const o of orbs) {
+      o.y += o.v * dt;
+      if (Math.hypot(o.x - player.x, o.y - py) < o.r + player.r*.85) end();
+    }
+    orbs = orbs.filter(o => o.y < H + o.r);
+  }
+  draw();
+  requestAnimationFrame(loop);
+}
+function draw(){
+  const g = x.createLinearGradient(0,0,0,H); g.addColorStop(0,"#120b2e"); g.addColorStop(1,"#2b1660");
+  x.fillStyle = g; x.fillRect(0,0,W,H);
+  for (const o of orbs) { x.fillStyle = `hsl(${o.h},90%,62%)`; x.beginPath(); x.arc(o.x,o.y,o.r,0,7); x.fill(); }
+  if (player) {
+    const py = H - 60*devicePixelRatio;
+    x.fillStyle = "#4ee0b5"; x.beginPath(); x.arc(player.x, py, player.r, 0, 7); x.fill();
+    x.fillStyle = "#0d2a24"; x.beginPath(); x.arc(player.x-6*devicePixelRatio, py-4*devicePixelRatio, 3*devicePixelRatio,0,7); x.arc(player.x+6*devicePixelRatio, py-4*devicePixelRatio, 3*devicePixelRatio,0,7); x.fill();
+  }
+  x.fillStyle = "#fff"; x.font = `700 ${22*devicePixelRatio}px system-ui`;
+  x.fillText(`Score ${Math.floor(score||0)}   Best ${best}`, 16*devicePixelRatio, 34*devicePixelRatio);
+}
+function end(){
+  alive = false; PlaynookSDK.gameplayStop();
+  const s = Math.floor(score);
+  if (s > best) { best = s; PlaynookSDK.save({ best }); }
+  PlaynookSDK.track("round_end", { score: s });
+  msg.textContent = `You scored ${s}. Best: ${best}`; go.textContent = "Play again";
+  ui.classList.remove("hidden");
+}
+go.onclick = async () => {
+  ui.classList.add("hidden");
+  if (rounds++ > 0) await PlaynookSDK.commercialBreak();
+  reset(); PlaynookSDK.gameplayStart();
+};
+(async () => {
+  await PlaynookSDK.init();
+  const saved = await PlaynookSDK.load();
+  if (saved && saved.best) best = saved.best;
+  PlaynookSDK.gameLoadingFinished();
+  requestAnimationFrame(t => { last = t; loop(t); });
+})();
+</script>
+</body>
+</html>

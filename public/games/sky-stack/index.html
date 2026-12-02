@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Sky Stack</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#87cefa;display:grid;place-items:center;font-family:system-ui,sans-serif;color:#fff;user-select:none}
+  canvas{width:min(100vw,177.78vh);height:min(56.25vw,100vh);touch-action:none;display:block}
+  #ui{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:#1d3557aa;text-align:center}
+  #ui.hidden{display:none}
+  h1{margin:0;font-size:clamp(28px,6vw,56px);color:#fff;text-shadow:0 4px 0 #1d3557}
+  button{font:inherit;font-size:20px;font-weight:700;padding:12px 32px;border:0;border-radius:999px;background:#ff6b6b;color:#fff;cursor:pointer}
+  p{margin:0}
+</style>
+</head>
+<body>
+<canvas id="c" width="800" height="450"></canvas>
+<div id="ui"><h1>SKY STACK</h1><p id="msg">Tap, click or press Space to drop each block. Line them up!</p><button id="go">Play</button></div>
+<script src="../../sdk/playnook-sdk.js"></script>
+<script>
+const W = 800, H = 450, BH = 26, c = document.getElementById("c"), x = c.getContext("2d");
+const ui = document.getElementById("ui"), msg = document.getElementById("msg"), go = document.getElementById("go");
+let stack = [], mover = null, falling = [], cam = 0, best = 0, state = "menu", last = 0, perfect = 0;
+
+const hue = i => `hsl(${(i * 11) % 360},75%,60%)`;
+function reset() {
+  stack = [{ x: W / 2 - 100, w: 200, y: H - BH }]; falling = []; cam = 0; perfect = 0;
+  spawn(); state = "play";
+}
+function spawn() {
+  const top = stack[stack.length - 1], n = stack.length;
+  mover = { x: n % 2 ? -top.w : W, w: top.w, y: top.y - BH, dir: n % 2 ? 1 : -1, speed: 3 + Math.min(n * 0.15, 6) };
+}
+function drop() {
+  if (state !== "play") return;
+  const top = stack[stack.length - 1];
+  const l = Math.max(mover.x, top.x), r = Math.min(mover.x + mover.w, top.x + top.w);
+  if (r - l <= 0) { falling.push({ ...mover, vy: 0 }); mover = null; return end(); }
+  if (Math.abs(mover.x - top.x) < 4) { mover.x = top.x; perfect++; }   // forgiving snap
+  else {
+    perfect = 0;
+    const cut = mover.x < top.x ? { x: mover.x, w: top.x - mover.x } : { x: top.x + top.w, w: mover.x + mover.w - top.x - top.w };
+    falling.push({ x: cut.x, w: cut.w, y: mover.y, vy: 0 });
+    mover.x = l; mover.w = r - l;
+  }
+  stack.push({ x: mover.x, w: mover.w, y: mover.y });
+  spawn();
+}
+addEventListener("keydown", e => { if (e.key === " ") { e.preventDefault(); drop(); } });
+c.addEventListener("pointerdown", drop);
+
+function step(dt) {
+  if (mover && state === "play") {
+    mover.x += mover.dir * mover.speed * dt;
+    if (mover.x < -mover.w) mover.dir = 1;
+    if (mover.x > W) mover.dir = -1;
+  }
+  for (const f of falling) { f.vy += .5 * dt; f.y += f.vy * dt; }
+  falling = falling.filter(f => f.y < H - cam + 200);
+  const want = Math.max(0, (H - BH * 6) - (mover ? mover.y : stack[stack.length - 1].y)) ;
+  cam += (want - cam) * .08 * dt;
+}
+function draw() {
+  const g = x.createLinearGradient(0, 0, 0, H);
+  const t = Math.min(1, stack.length / 60);
+  g.addColorStop(0, `hsl(${210 + t * 50},70%,${70 - t * 45}%)`); g.addColorStop(1, `hsl(200,80%,${85 - t * 40}%)`);
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  x.save(); x.translate(0, cam);
+  stack.forEach((b, i) => { x.fillStyle = hue(i); x.fillRect(b.x, b.y, b.w, BH - 2); });
+  if (mover) { x.fillStyle = hue(stack.length); x.fillRect(mover.x, mover.y, mover.w, BH - 2); }
+  x.globalAlpha = .7; for (const f of falling) { x.fillStyle = "#fff"; x.fillRect(f.x, f.y, f.w, BH - 2); } x.globalAlpha = 1;
+  x.restore();
+  x.fillStyle = "#fff"; x.font = "800 40px system-ui"; x.textAlign = "center";
+  x.fillText(String(stack.length - 1), W / 2, 56);
+  x.font = "700 16px system-ui"; x.fillText(perfect > 1 ? `Perfect x${perfect}!` : `Best ${best}`, W / 2, 82);
+  x.textAlign = "left";
+}
+function end() {
+  state = "over"; PlaynookSDK.gameplayStop();
+  const score = stack.length - 1; PlaynookSDK.track("round_end", { score });
+  if (score > best) { best = score; PlaynookSDK.save({ best }); }
+  setTimeout(() => { msg.textContent = `Tower height ${score}. Best: ${best}`; go.textContent = "Play again"; ui.classList.remove("hidden"); }, 700);
+}
+function loop(t) { const dt = Math.min(2.5, (t - last) / 16.67); last = t; step(dt); draw(); requestAnimationFrame(loop); }
+go.onclick = async () => {
+  ui.classList.add("hidden");
+  if (go.textContent !== "Play") await PlaynookSDK.commercialBreak();
+  reset(); PlaynookSDK.gameplayStart();
+};
+(async () => {
+  await PlaynookSDK.init();
+  const s = await PlaynookSDK.load(); if (s && s.best) best = s.best;
+  stack = [{ x: W / 2 - 100, w: 200, y: H - BH }];
+  PlaynookSDK.gameLoadingFinished();
+  requestAnimationFrame(t => { last = t; loop(t); });
+})();
+</script>
+</body>
+</html>

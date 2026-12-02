@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Echo Lights</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#1a1033;font-family:system-ui,sans-serif;color:#fff;user-select:none}
+  body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px}
+  h1{margin:0;font-size:clamp(24px,5vw,40px);color:#ffe066;letter-spacing:2px}
+  #status{font-weight:700;min-height:1.4em}
+  #board{display:grid;grid-template-columns:1fr 1fr;gap:14px;width:min(80vw,calc(100vh - 170px),420px);aspect-ratio:1}
+  .pad{border:0;border-radius:24px;cursor:pointer;opacity:.35;transition:opacity .08s,transform .08s;box-shadow:0 6px 0 #0006}
+  .pad.lit{opacity:1;transform:scale(1.03)}
+  .pad:disabled{cursor:default}
+  #go{font:inherit;font-size:18px;font-weight:700;padding:10px 28px;border:0;border-radius:999px;background:#ffe066;color:#3a2a00;cursor:pointer}
+  .hidden{visibility:hidden}
+</style>
+</head>
+<body>
+<h1>ECHO LIGHTS</h1>
+<div id="status">Watch the lights, then repeat them.</div>
+<div id="board">
+  <button class="pad" style="background:#ff6b6b" aria-label="Red"></button>
+  <button class="pad" style="background:#51cf66" aria-label="Green"></button>
+  <button class="pad" style="background:#339af0" aria-label="Blue"></button>
+  <button class="pad" style="background:#fcc419" aria-label="Yellow"></button>
+</div>
+<button id="go">Start</button>
+<script src="../../sdk/playnook-sdk.js"></script>
+<script>
+const pads = [...document.querySelectorAll(".pad")], status = document.getElementById("status"), go = document.getElementById("go");
+const TONES = [262, 330, 392, 523];
+let seq = [], pos = 0, accepting = false, best = 0, games = 0, audio = null;
+const wait = ms => new Promise(r => setTimeout(r, ms));
+
+function beep(i, ms) {
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.frequency.value = TONES[i]; o.type = "triangle"; g.gain.value = .15;
+    o.connect(g).connect(audio.destination); o.start(); o.stop(audio.currentTime + ms / 1000);
+  } catch { /* no audio is fine */ }
+}
+async function flash(i, ms) { pads[i].classList.add("lit"); beep(i, ms); await wait(ms); pads[i].classList.remove("lit"); }
+
+async function playback() {
+  accepting = false; pads.forEach(p => p.disabled = true);
+  status.textContent = `Round ${seq.length} — watch…`;
+  await wait(500);
+  const speed = Math.max(220, 520 - seq.length * 18);
+  for (const i of seq) { await flash(i, speed); await wait(120); }
+  pos = 0; accepting = true; pads.forEach(p => p.disabled = false);
+  status.textContent = `Round ${seq.length} — your turn`;
+}
+pads.forEach((p, i) => p.addEventListener("pointerdown", async () => {
+  if (!accepting) return;
+  flash(i, 180);
+  if (seq[pos] !== i) return over();
+  if (++pos === seq.length) {
+    accepting = false; status.textContent = "Nice!";
+    await wait(500); seq.push(Math.random() * 4 | 0); playback();
+  }
+}));
+function over() {
+  accepting = false; pads.forEach(p => p.disabled = true);
+  const score = seq.length - 1;
+  PlaynookSDK.gameplayStop(); PlaynookSDK.track("round_end", { score });
+  if (score > best) { best = score; PlaynookSDK.save({ best }); }
+  status.textContent = `Wrong light! You echoed ${score} round${score === 1 ? "" : "s"}. Best: ${best}`;
+  go.textContent = "Play again"; go.classList.remove("hidden");
+}
+go.onclick = async () => {
+  go.classList.add("hidden");
+  if (games++ > 0) await PlaynookSDK.commercialBreak();
+  seq = [Math.random() * 4 | 0]; PlaynookSDK.gameplayStart(); playback();
+};
+(async () => {
+  await PlaynookSDK.init();
+  const s = await PlaynookSDK.load(); if (s && s.best) best = s.best;
+  status.textContent = best ? `Best: ${best} rounds. Watch, then repeat.` : "Watch the lights, then repeat them.";
+  pads.forEach(p => p.disabled = true);
+  PlaynookSDK.gameLoadingFinished();
+})();
+</script>
+</body>
+</html>
